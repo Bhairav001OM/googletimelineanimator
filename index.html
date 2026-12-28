@@ -6,6 +6,16 @@
   <title>Travel Timeline Animator (Full Date-Wise Tracker)</title>
 
   <style>
+    .mapCredit,.mapLinkRow{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:11px;line-height:1.45;color:#9cb1c8}
+    .mapCredit a,.mapLinkRow a,.officialMap{color:#7de8fc;text-decoration:underline;text-underline-offset:3px}
+    .mapLinkRow{width:100%;max-width:430px;justify-content:center;margin:8px 0 0}
+    .mapLinkRow select{padding:5px;font-size:11px}
+    #mapLabels{accent-color:#38bdf8}
+    #labelStatus{font-size:10.5px;color:#a0b9cc}
+    .officialMap{font-size:11px;display:inline-block;margin-top:8px}
+    .mapLinkRow+.playerBar{margin-top:8px;max-width:430px}
+    .pointControls+.mapLinkRow{margin-top:5px}
+    @media(min-width:1024px){main .phone-frame{max-width:clamp(215px,calc((100dvh - 350px)*.5625),395px)}}
     /* Date-scoped place and journey summaries */
     #insights {font-size:12px;min-width:0}
     #insights h2{font-size:14px;color:#fff;margin:0}
@@ -342,7 +352,7 @@
         <!-- Tile Status Pill -->
         <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800/80 text-slate-300 border border-slate-700">
           <span id="tileStatusDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
-          <span id="tileStatusText">Tiles Ready</span>
+          <span id="tileStatusText">Loading imagery</span>
         </span>
       </div>
     </div>
@@ -431,7 +441,7 @@
           <input id="fileInput" type="file" accept=".json,application/json" class="hidden" />
         </label>
 
-        <p class="help" style="margin:10px 0 0">Your JSON stays in this browser. Turn off satellite imagery below to avoid external map requests.</p>
+        <p class="help" style="margin:10px 0 0">Your JSON stays in this browser. Online imagery and labels request map tiles for the areas you visit. Turn off both below before opening a file for offline use.</p>
         <!-- Active Filtered Stats -->
         <div class="grid grid-cols-3 gap-2 mt-3">
           <div class="rounded-xl bg-[#0a101d] border border-slate-800 p-2.5 text-center">
@@ -466,6 +476,7 @@
             <label for="placeName">Place name for this file</label>
             <div><input id="placeName" type="text" maxlength="36" placeholder="College, gym, market…" required>
               <button type="submit">Save</button></div>
+            <a class="officialMap" id="placeGoogle" target="_blank" rel="noopener noreferrer" hidden>Check this stop in Google Maps ↗</a>
             <div id="placeDates"></div>
           </form>
         </div>
@@ -535,6 +546,13 @@
         </div>
 
         <label class="switchLine"><input type="checkbox" id="satellite" checked /> Satellite imagery <small>Requests map tiles from Esri</small></label>
+        <label class="switchLine"><input type="checkbox" id="mapLabels" checked /> Roads &amp; place names <small>OpenFreeMap</small></label>
+        <div class="mapCredit">
+          <span>Map data</span><a target="_blank" rel="noopener noreferrer" href="https://openfreemap.org/">OpenFreeMap</a>
+          <a target="_blank" rel="noopener noreferrer" href="https://openmaptiles.org/">© OpenMapTiles</a>
+          <a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+        </div>
+        <p class="help">“Near” marks an approximate match to a mapped road, landmark or area. Open a stop in Google Maps to check it. Only that selected point and its available place ID are sent to Google when you click.</p>
         <!-- Finale Title Input -->
         <div class="flex items-center gap-2 pt-1 border-t border-slate-800">
           <label class="text-xs text-slate-400 shrink-0">Finale Title:</label>
@@ -626,8 +644,15 @@
         <div aria-live="off"><b id="pointInfo">Point</b><span id="pointDetail"></span></div>
         <button id="nextPoint" title="Next point" aria-label="Next point">›</button>
       </div>
+      <div class="mapLinkRow">
+        <span id="labelStatus" title="Pause to inspect the current point">Map labels</span>
+        <select id="mapLanguage" aria-label="Map label language">
+          <option value="en">English</option><option value="hi">हिन्दी</option><option value="local">Local names</option>
+        </select>
+        <a id="pointGoogle" target="_blank" rel="noopener noreferrer" hidden>Open in Google Maps ↗</a>
+      </div>
       <!-- Playback Controls Bar -->
-      <div class="w-full max-w-[440px] mt-4 rounded-2xl bg-[#111827]/90 border border-slate-800/90 p-3.5 shadow-xl">
+      <div class="playerBar w-full max-w-[440px] mt-4 rounded-2xl bg-[#111827]/90 border border-slate-800/90 p-3.5 shadow-xl">
         <div class="flex items-center gap-2.5">
           <!-- Play / Pause -->
           <button id="playPauseBtn" class="w-10 h-10 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 flex items-center justify-center transition shrink-0 shadow-md shadow-cyan-500/20" title="Play / Pause">
@@ -687,25 +712,6 @@
       '#ff6b35', // Solar Orange
       '#38bdf8', // Sky Glow
       '#f43f5e', // Crimson Rose
-    ];
-
-    // Built-in gazetteer for instant general area labels
-    const BUILTIN_PLACES = [
-      { name: 'Ballabhgarh', lat: 28.3400, lng: 77.3260, r: 4.5 },
-      { name: 'Faridabad', lat: 28.4089, lng: 77.3178, r: 7.5 },
-      { name: 'Palwal', lat: 28.1447, lng: 77.3260, r: 8.5 },
-      { name: 'South Delhi', lat: 28.5355, lng: 77.2410, r: 7.5 },
-      { name: 'New Delhi', lat: 28.6139, lng: 77.2090, r: 6.5 },
-      { name: 'Central Delhi', lat: 28.6328, lng: 77.2197, r: 5.5 },
-      { name: 'Gurugram', lat: 28.4595, lng: 77.0266, r: 10.0 },
-      { name: 'Noida', lat: 28.5355, lng: 77.3910, r: 9.0 },
-      { name: 'Greater Noida', lat: 28.4744, lng: 77.5040, r: 10.0 },
-      { name: 'Ghaziabad', lat: 28.6692, lng: 77.4538, r: 9.0 },
-      { name: 'IGI Airport', lat: 28.5562, lng: 77.1000, r: 4.0 },
-      { name: 'Manali', lat: 32.2432, lng: 77.1892, r: 12.0 },
-      { name: 'Chandigarh', lat: 30.7333, lng: 76.7794, r: 14.0 },
-      { name: 'Agra', lat: 27.1767, lng: 78.0081, r: 14.0 },
-      { name: 'Jaipur', lat: 26.9124, lng: 75.7873, r: 16.0 },
     ];
 
     // --- APPLICATION STATE ---
@@ -894,17 +900,447 @@
       return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     }
 
-    function lookupBuiltinPlace(lat, lng) {
-      let best = null;
-      let bestDist = Infinity;
-      for (const p of BUILTIN_PLACES) {
-        const d = haversineKm(lat, lng, p.lat, p.lng);
-        if (d <= p.r && d < bestDist) {
-          bestDist = d;
-          best = p.name;
+    // Prefer the location's own metadata over a nearby map feature.
+    function placeMetadata(...objects) {
+      const clean=x=>typeof x==='string' ? x.replace(/[\r\n\t]+/g,' ').trim().slice(0,100) : '';
+      const info={name:'',address:'',googleId:''};
+      for(const o of objects) {
+        if(!o || typeof o!=='object') continue;
+        info.name ||= clean(o.displayName?.text) || clean(o.displayName) || clean(o.placeName) ||
+          clean(o.name) || clean(o.businessName) || clean(o.customName);
+        info.address ||= clean(o.formattedAddress) || clean(o.address);
+        const id=o.placeId ?? o.placeID ?? o.googlePlaceId;
+        if(!info.googleId && typeof id==='string' && /^[a-zA-Z0-9_-]{5,300}$/.test(id)) info.googleId=id;
+      }
+      return info;
+    }
+    function mapsURL(p) {
+      if(!p || p.masked || p.stop?.masked) return '';
+      const id=p.googleId || p.stop?.googleId;
+      const q=encodeURIComponent(p.lat.toFixed(7)+','+p.lng.toFixed(7));
+      return 'https://www.google.com/maps/search/?api=1&query='+q+(id?'&query_place_id='+encodeURIComponent(id):'');
+    }
+    function mapLink(id,p) {
+      const link=$(id),url=mapsURL(p);
+      link.hidden=!url;
+      if(url) link.href=url;
+      else link.removeAttribute('href');
+    }
+
+    // Read the map's geographic features directly from OpenFreeMap vector
+    // tiles. Only tile numbers leave the browser. No remote scripts or keys.
+    const osm={tiles:new Map(),queue:[],running:0,template:null,refresh:0};
+    function readVectorTile(buffer) {
+      const bytes=new Uint8Array(buffer);
+      if(bytes.length>12000000) throw Error('Map tile too large');
+      const utf=new TextDecoder();
+      let pos=0;
+      function num() {
+        let n=0,base=1;
+        for(let i=0;i<10 && pos<bytes.length;i++) {
+          const b=bytes[pos++];n+=(b&127)*base;
+          if(b<128) return n;
+          base*=128;
+        }
+        throw Error('Invalid map integer');
+      }
+      function fields(start,end,handler) {
+        pos=start;
+        while(pos<end) {
+          const key=num(),type=key&7,id=key>>>3;
+          if(type===0) handler(id,num(),null);
+          else if(type===2) {
+            const length=num(),at=pos,until=at+length;
+            if(until>end) throw Error('Invalid map field');
+            handler(id,at,until);
+            pos=until;
+          } else if(type===1) pos+=8;
+          else if(type===5) pos+=4;
+          else throw Error('Unsupported map field');
         }
       }
-      return best || 'En Route';
+      function string(a,b) {return utf.decode(bytes.subarray(a,b));}
+      function paths(a,b,extent) {
+        let x=0,y=0,part=null;
+        const out=[];
+        pos=a;
+        while(pos<b) {
+          const cmd=num(),count=cmd>>>3,op=cmd&7;
+          if(op===7) {if(part) part.push(part[0],part[1]);continue;}
+          if((op!==1 && op!==2) || count>(b-pos)/2) break;
+          for(let j=0;j<count;j++) {
+            const dx=num(),dy=num();
+            x+=(dx>>>1)^-(dx&1);y+=(dy>>>1)^-(dy&1);
+            if(op===1 || !part) {part=[];out.push(part);}
+            part.push(x/extent,y/extent);
+          }
+        }
+        return out;
+      }
+      const features=[];
+      const wanted=new Set(['transportation','transportation_name','place','poi','water','water_name','park','landuse','landcover']);
+      const layers=[];
+      fields(0,bytes.length,(id,a,b)=>{if(id===3 && b!=null) layers.push([a,b]);});
+      for(const [a,b] of layers) {
+        let layer='',extent=4096;
+        const keys=[],values=[],items=[];
+        fields(a,b,(id,s,e)=>{
+          if(id===1) layer=string(s,e);
+          if(id===5) extent=s;
+          if(id===3) keys.push(string(s,e));
+          if(id===2) items.push([s,e]);
+          if(id===4) values.push([s,e]);
+        });
+        if(!wanted.has(layer) || !extent) continue;
+        const vals=values.map(([s,e])=>{
+          let value='';
+          fields(s,e,(k,v,end)=>{if(k===1) value=string(v,end);else if(k===4 || k===5) value=v;});
+          return value;
+        });
+        for(const [s,e] of items) {
+          let geo,kind;
+          const tags=Object.create(null);
+          fields(s,e,(id,start,end)=>{
+            if(id===2 && end!=null) {
+              pos=start;
+              while(pos<end) {
+                const key=keys[num()],value=vals[num()];
+                if(key) tags[key]=value;
+              }
+            }
+            if(id===3) kind=start;
+            if(id===4) geo=[start,end];
+          });
+          if(!geo) continue;
+          const local=tags.name||'',en=tags['name:en']||tags.name_en||tags['name:latin']||'';
+          const hi=tags['name:hi']||'';
+          const named=!!(local || en || hi || tags.ref);
+          const shape=layer==='transportation' || layer==='water' || layer==='landcover' || layer==='landuse' || layer==='park';
+          if(!shape && !named) continue;
+          const parts=paths(geo[0],geo[1],extent);
+          if(!parts.length || !parts[0].length) continue;
+          features.push({layer,kind,parts,local,en,hi,ref:tags.ref||'',cls:tags.class||'',rank:Number(tags.rank)||20});
+        }
+      }
+      return features;
+    }
+    function featureText(f) {
+      const lang=$('mapLanguage').value;
+      return String((lang==='hi'?f.hi:lang==='local'?f.local:f.en) || f.local || f.en || f.hi || f.ref || '').trim().slice(0,65);
+    }
+    async function vectorSource() {
+      // Resolve the current version so browsers can cache unchanged map data.
+      const base='https://tiles.openfreemap.org/planet/latest';
+      const r=await fetch(base,{referrerPolicy:'no-referrer',signal:AbortSignal.timeout(5000)});
+      if(!r.ok) throw Error('Tile directory unavailable');
+      const pattern=(await r.json()).tiles?.[0];
+      if(typeof pattern!=='string' || !pattern.startsWith('https://tiles.openfreemap.org/') ||
+        !['{z}','{x}','{y}'].every(k=>pattern.includes(k))) throw Error('No tile pattern');
+      return pattern;
+    }
+    function pumpMapQueue() {
+      if(!$('mapLabels').checked || typeof fetch!=='function') return;
+      while(osm.running<5 && osm.queue.length) {
+        const tile=osm.queue.shift();
+        if(osm.tiles.get(tile.key)!==tile) continue;
+        osm.running++;tile.status='loading';
+        (async()=>{
+          osm.template ||= vectorSource().catch(()=> 'https://tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf');
+          const pattern=await osm.template;
+          if(osm.tiles.get(tile.key)!==tile || !$('mapLabels').checked) return;
+          const url=pattern.replace('{z}',tile.z).replace('{x}',tile.x).replace('{y}',tile.y);
+          const r=await fetch(url,{referrerPolicy:'no-referrer',signal:tile.ctrl.signal});
+          if(!r.ok) throw Error('Tile unavailable');
+          let data=await r.arrayBuffer();
+          if(new Uint8Array(data)[0]===31 && new Uint8Array(data)[1]===139) {
+            data=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+          }
+          tile.features=readVectorTile(data);
+          tile.named=tile.features.filter(f=>['place','poi','water_name','transportation_name'].includes(f.layer) &&
+            !!(f.en || f.hi || f.local || f.ref));
+          tile.status='ready';
+        })().catch(()=>{tile.status='failed';tile.retry=Date.now()+60000;}).finally(()=>{
+          clearTimeout(tile.timeout);
+          osm.running--;
+          if(osm.tiles.get(tile.key)===tile) {
+            state.dirty=true;
+            if(tile.status==='ready') queueNearbyNames();
+          }
+          pumpMapQueue();
+        });
+        tile.timeout=setTimeout(()=>tile.ctrl.abort(),12000);
+      }
+    }
+    function mapTile(z,x,y,priority=false) {
+      const n=2**z;
+      if(y<0||y>=n) return;
+      x=(x+n)%n;
+      const key=z+'/'+x+'/'+y;
+      let tile=osm.tiles.get(key);
+      if(tile && !(tile.status==='failed' && tile.retry<Date.now())) {
+        osm.tiles.delete(key);osm.tiles.set(key,tile);
+        return tile;
+      }
+      tile={key,z,x,y,status:'waiting',features:[],ctrl:new AbortController()};
+      osm.tiles.set(key,tile);
+      if(priority) osm.queue.unshift(tile);else osm.queue.push(tile);
+      while(osm.tiles.size>96) {
+        const first=osm.tiles.keys().next().value;osm.tiles.get(first).ctrl.abort();osm.tiles.delete(first);
+      }
+      pumpMapQueue();
+      return tile;
+    }
+    function clearMapData() {
+      state.nameStamp=null;state.localName='';state.lastLookup=null;
+      for(const t of osm.tiles.values()) t.ctrl.abort();
+      osm.tiles.clear();osm.queue=[];osm.template=null;
+      clearTimeout(osm.refresh);osm.refresh=0;
+    }
+    function visibleMaps(lat,lng,zoom,request=true) {
+      const z=Math.min(14,Math.max(0,Math.floor(zoom)-2));
+      const w=256*2**(zoom-z),c=latLngToWorldPx(lat,lng,z);
+      const ox=540-c.x*w/256,oy=960-c.y*w/256;
+      const tiles=[];
+      for(let y=Math.floor(-oy/w);y<=Math.floor((1920-oy)/w);y++) {
+        for(let x=Math.floor(-ox/w);x<=Math.floor((1080-ox)/w);x++) {
+          const t=request?mapTile(z,x,y,true):osm.tiles.get(z+'/'+x+'/'+y);
+          if(t) tiles.push({t,sx:ox+x*w,sy:oy+y*w,w});
+        }
+      }
+      return tiles;
+    }
+    function closestOnFeature(f,x,y) {
+      let dist2=Infinity,bx=0,by=0;
+      for(const part of f.parts) {
+        let px=part[0],py=part[1];
+        for(let i=0;i<part.length;i+=2) {
+          const dx=part[i]-px,dy=part[i+1]-py;
+          const t=Math.max(0,Math.min(1,((x-px)*dx+(y-py)*dy)/(dx*dx+dy*dy||1)));
+          const a=px+t*dx,b=py+t*dy,d=(a-x)**2+(b-y)**2;
+          if(d<dist2) {dist2=d;bx=a;by=b;}
+          px=part[i];py=part[i+1];
+        }
+      }
+      return {x:bx,y:by,dist:Math.sqrt(dist2)};
+    }
+    function nearMapName(lat,lng,tiles) {
+      let best=null;
+      for(const t of tiles) {
+        if(!t || t.status!=='ready') continue;
+        const c=latLngToWorldPx(lat,lng,t.z),u=c.x/256-t.x,v=c.y/256-t.y;
+        const width=40075016.686*Math.cos(lat*Math.PI/180)/2**t.z;
+        if(u<-.5||v<-.5||u>1.5||v>1.5) continue;
+        for(const f of t.named) {
+          const road=f.layer==='transportation_name',poi=f.layer==='poi',area=f.layer==='place';
+          if(!road && !poi && !area) continue;
+          const hit=closestOnFeature(f,u,v),meters=hit.dist*width;
+          if(meters>(poi?65:road?110:3000)) continue;
+          const score=meters+(area?200:road?35:0);
+          if(!best || score<best.score) {
+            const text=featureText(f);
+            if(text) best={text,score,meters};
+          }
+        }
+      }
+      return best;
+    }
+    function stopTiles(place,request) {
+      const z=14,px=latLngToWorldPx(place.lat,place.lng,z),out=[];
+      const pad=256*120*2**z/(40075016.686*Math.max(.05,Math.cos(place.lat*Math.PI/180)));
+      for(let y=Math.floor((px.y-pad)/256);y<=Math.floor((px.y+pad)/256);y++) {
+        for(let x=Math.floor((px.x-pad)/256);x<=Math.floor((px.x+pad)/256);x++) {
+          const t=request?mapTile(z,x,y):osm.tiles.get(z+'/'+x+'/'+y);
+          if(t) out.push(t);
+        }
+      }
+      return out;
+    }
+    function canSuggest(p) {
+      return !p.masked && !p.custom && (!p.label || (p.kind==='work' && p.quality===3));
+    }
+    function suggestNames() {
+      if(!$('mapLabels').checked || typeof fetch!=='function') return;
+      for(const {place} of state.ranked.slice(0,12)) {
+        if(canSuggest(place)) stopTiles(place,true);
+      }
+      queueNearbyNames();
+    }
+    function queueNearbyNames() {
+      if(osm.refresh || !$('mapLabels').checked) return;
+      osm.refresh=setTimeout(()=>{
+        osm.refresh=0;
+        if(!$('mapLabels').checked) return;
+        const visible=state.ranked.slice(0,100).map(r=>r.place);
+        if(state.editPlace) visible.push(state.editPlace);
+        const point=state.points[state.pointIndex];
+        if(point?.stop) visible.push(point.stop);
+        let changed=false;
+        for(const p of new Set(visible)) {
+          if(!canSuggest(p)) continue;
+          const match=nearMapName(p.lat,p.lng,stopTiles(p,false));
+          if(match && (!p.near || match.score<p.near.score || match.text!==p.near.text && match.score===p.near.score)) {
+            p.near=match;changed=true;
+          }
+        }
+        if(changed) refreshMapNames();
+      },180);
+    }
+    function refreshMapNames() {
+      state.dirty=true;
+      for(const label of document.querySelectorAll('[data-place-label]')) {
+        const p=state.places[Number(label.getAttribute('data-place-label'))-1];
+        if(p) label.textContent=placeName(p);
+      }
+      for(const label of document.querySelectorAll('[data-journey-label]')) {
+        const j=state.points[Number(label.getAttribute('data-journey-label'))]?.journey;
+        if(j) label.textContent=routeName(j);
+      }
+      for(const label of document.querySelectorAll('[data-log-label]')) {
+        const leg=state.legs[Number(label.getAttribute('data-log-label'))];
+        if(!leg) continue;
+        const p=state.points[leg.start];
+        if(!p.masked && (p.journey||p.stop)) label.textContent=(p.journey?routeName(p.journey):placeName(p.stop)+' · '+p.source)+' · '+(leg.end-leg.start+1)+' pts';
+      }
+      if(state.editPlace) $('placeName').placeholder=placeName(state.editPlace);
+    }
+
+    // Draw roads from the same Web Mercator tile grid as the route. Cache
+    // geometry, but lay text out in screen pixels to keep it readable on a phone.
+    function streetPaths(t) {
+      if(t.paths) return t.paths;
+      const groups={land:new Path2D(),water:new Path2D(),minor:new Path2D(),major:new Path2D()};
+      for(const f of t.features) {
+        let g;
+        if(f.layer==='transportation') {
+          if(['rail','aerialway','ferry','path','track'].includes(f.cls)) continue;
+          g=['motorway','trunk','primary','secondary'].includes(f.cls)?groups.major:groups.minor;
+        } else if(f.layer==='water') g=groups.water;
+        else if(f.layer==='park' || ['wood','forest','grass','park','farmland','meadow'].includes(f.cls)) g=groups.land;
+        else continue;
+        for(const line of f.parts) {
+          g.moveTo(line[0],line[1]);
+          for(let i=2;i<line.length;i+=2) g.lineTo(line[i],line[i+1]);
+        }
+      }
+      t.paths=groups;return groups;
+    }
+    function drawRoads(tiles) {
+      const photo=$('satellite').checked;
+      for(const {t,sx,sy,w} of tiles) {
+        if(t.status!=='ready') continue;
+        const paths=streetPaths(t);
+        ctx.save();ctx.translate(sx,sy);ctx.scale(w,w);
+        ctx.beginPath();ctx.rect(0,0,1,1);ctx.clip();
+        if(!photo) {
+          ctx.fillStyle='#152437';ctx.fillRect(0,0,1.002,1.002);
+          ctx.fillStyle='#163834';ctx.fill(paths.land,'evenodd');
+          ctx.fillStyle='#15557d';ctx.fill(paths.water,'evenodd');
+        }
+        ctx.lineJoin='round';
+        ctx.strokeStyle=photo?'#f1f5f942':'#475e76';
+        ctx.lineWidth=(photo?2:4)/w;ctx.stroke(paths.minor);
+        ctx.strokeStyle=photo?'#ffd8838c':'#d9a962';
+        ctx.lineWidth=(photo?3:6)/w;ctx.stroke(paths.major);ctx.restore();
+      }
+    }
+    function drawMapText(tiles,index,overview,dot) {
+      const labels=[],used=new Set(),blocks=[],zoom=state.camZoom;
+      const dayPoint=state.points[index];
+      if(!overview) blocks.push([dot.x-26,dot.y-26,dot.x+26,dot.y+26]);
+      const add=(text,px,py,type,priority)=>{
+        if(!text || px<4 || px>1076 || py<235 || py>1590) return;
+        labels.push({text,px,py,type,priority});
+      };
+      // Precise names and custom labels work without a network connection.
+      const locations=state.ranked.slice(0,55);
+      if(dayPoint.stop) locations.unshift({place:dayPoint.stop,first:index});
+      for(const r of locations) {
+        const p=r.place;
+        if(p.masked || (!overview && r.first>index) || !(p.label || p.custom || p.near && $('mapLabels').checked)) continue;
+        const point=latLngToScreen(p.lat,p.lng,state.camLat,state.camLng,zoom);
+        add(placeName(p),point.x,point.y-65,'stop',p===dayPoint.stop?-10:-5);
+      }
+      for(const {t,sx,sy,w} of tiles) {
+        if(t.status!=='ready') continue;
+        for(const f of t.named) {
+          const type=f.layer==='transportation_name'?'road':f.layer==='place'?'place':f.layer==='water_name'?'water':'poi';
+          if((type==='poi' && zoom<14) || (type==='road' && zoom<11)) continue;
+          const text=featureText(f);
+          if(!text) continue;
+          let x=f.parts[0][0],y=f.parts[0][1];
+          if(f.kind!==1) {
+            const hit=closestOnFeature(f,(540-sx)/w,(960-sy)/w);
+            x=hit.x;y=hit.y;
+          }
+          const px=sx+x*w,py=sy+y*w;
+          const center=Math.hypot(px-540,py-960)/160;
+          const important=['school','university','college','hospital','station','railway','airport','bus_station','mall'].includes(f.cls);
+          const priority=(type==='place'?0:type==='road'?4:important?2:8)+center+Math.min(8,f.rank/8);
+          add(text,px,py,type,priority);
+        }
+      }
+      labels.sort((a,b)=>a.priority-b.priority);
+      ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+      for(const l of labels) {
+        if(used.size>=23) break;
+        if(used.has(l.text)) continue;
+        const stop=l.type==='stop',town=l.type==='place',road=l.type==='road';
+        const size=stop?34:town?34:road?28:29;
+        const text=l.text.length>36?l.text.slice(0,35)+'…':l.text;
+        ctx.font=(stop||town?'700 ':'600 ')+size+'px system-ui,sans-serif';
+        const w=Math.min(500,ctx.measureText(text).width)+32,h=size+22;
+        let x=l.px,y=l.py;
+        if(x-w/2<20 || x+w/2>1060) {
+          if(!stop) continue;
+          x=Math.max(w/2+22,Math.min(1058-w/2,x));
+        }
+        const top=!overview && (state.clip||dayPoint.journey)?425:253;
+        if(y-h/2<top || y+h/2>1580) continue;
+        let rect;
+        for(const shift of (stop || road || Math.abs(x-540)<250 && Math.abs(y-960)<140 ? [0,-h-12,h+12] : [0])) {
+          const test=[x-w/2-10,y+shift-h/2-7,x+w/2+10,y+shift+h/2+7];
+          if(test[1]<top || test[3]>1590 || blocks.some(b=>test[0]<b[2] && test[2]>b[0] && test[1]<b[3] && test[3]>b[1])) continue;
+          rect=test;y+=shift;break;
+        }
+        if(!rect) continue;
+        blocks.push(rect);used.add(l.text);
+        if(y!==l.py && !road) {
+          ctx.strokeStyle='#96b9cc';ctx.lineWidth=2;
+          ctx.beginPath();ctx.moveTo(l.px,l.py);ctx.lineTo(x,y+Math.sign(l.py-y)*(h/2-3));ctx.stroke();
+        }
+        if(stop) {
+          drawRoundedRect(x-w/2,y-h/2,w,h,16);
+          ctx.fillStyle='rgba(4,25,35,.96)';ctx.fill();
+          ctx.strokeStyle='#55e2f0';ctx.lineWidth=2.4;ctx.stroke();
+        } else {
+          ctx.lineWidth=8;ctx.strokeStyle='rgba(9,20,34,.92)';ctx.strokeText(text,x,y,500);
+        }
+        ctx.fillStyle=stop?'#99f6ff':town?'#fff':road?'#ffe2a3':l.type==='water'?'#7dd3fc':'#c2f8d4';
+        ctx.fillText(text,x,y,500);
+      }
+      ctx.restore();
+    }
+    function labelStatus(tiles) {
+      const active=$('mapLabels').checked;
+      const any=tiles.some(q=>q.t.status==='ready');
+      const failed=tiles.some(q=>q.t.status==='failed');
+      const status=!active?'Map labels off':any?'Map labels on':failed?'Map labels unavailable':'Loading map labels…';
+      if($('labelStatus').textContent!==status) $('labelStatus').textContent=status;
+    }
+    async function preloadNames() {
+      if(!$('mapLabels').checked || typeof fetch!=='function' || !state.points.length) return;
+      const views=new Set();
+      const add=(a,z)=>visibleMaps(a.lat,a.lng,z).forEach(q=>views.add(q.t));
+      const n=Math.min(8,state.points.length);
+      for(let i=0;i<n && views.size<46;i++) {
+        const p=state.points[Math.floor((state.points.length-1)*i/Math.max(n-1,1))];
+        add(p,zoomFor(state.legs[p.tripId].km));
+      }
+      add(state.fit,state.fit.zoom);
+      const start=Date.now();
+      while(Date.now()-start<4000 && [...views].some(t=>['waiting','loading'].includes(t.status))) {
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
     }
 
     // Both E7 and decimal coordinates are valid on the equator and prime meridian.
@@ -1069,13 +1505,29 @@
         if (coverage.minTime===null || t<coverage.minTime) coverage.minTime=t;
         if (coverage.maxTime===null || t>coverage.maxTime) coverage.maxTime=t;
       }
-      function add(x,time,source,owner=null,path=0,estimated=false,label='',kind='') {
+      const directory=new Map();
+      for(const list of [json.places,json.frequentPlaces,json.userLocationProfile?.frequentPlaces]) {
+        if(Array.isArray(list)) for(const place of list) {
+          const record=placeMetadata(place,place.location,place.placeLocation);
+          if(record.googleId) directory.set(record.googleId,record);
+        }
+      }
+      function add(x,time,source,owner=null,path=0,estimated=false,label='',kind='',metadata=null) {
         consider(time);
         const c=position(x);
         if (!c) { coverage.badCoords++; return; }
         if (!Number.isFinite(time)) { coverage.noTime++; return; }
         if (estimated) coverage.estimated++;
-        records.push({lat:c.lat,lng:c.lng,time,source,owner,path,estimated,label,kind});
+        let googleId='',quality=0;
+        if(metadata || x?.name || x?.placeName || x?.displayName || x?.location || x?.placeId || x?.address || x?.formattedAddress || x?.placeLocation) {
+          const m=metadata || placeMetadata(x,x?.location,x?.placeLocation);
+          googleId=m.googleId;
+          const ref=directory.get(googleId);
+          const actual=m.name || ref?.name, address=m.address || ref?.address;
+          label=actual || (kind==='home' && label) || address || label;
+          quality=actual?4:kind==='home'?3:address?2:kind?3:0;
+        }
+        records.push({lat:c.lat,lng:c.lng,time,source,owner,path,estimated,label,kind,googleId,quality});
       }
       function readPath(list,start,end,owner,source) {
         if (!Array.isArray(list) || !list.length) return;
@@ -1114,12 +1566,13 @@
           const zones=home ? homeZones : workZones;
           if (!zones.some(z=>z.lat===c.lat && z.lng===c.lng)) zones.push(c);
         }
-        const label=String(top.name || v.location?.name || (home?'Home':work?'Work / college':'Visit')).slice(0,75);
+        const metadata=placeMetadata(top,top.placeLocation,top.location,v.location,v.placeLocation,v);
+        const label=home?'Home':work?'Work / college':'Visit';
         const start=s ?? sampleTime(v);
         const kind=home?'home':work?'work':'';
-        add(c,start ?? e,'Visit',null,0,false,label,kind);
+        add(c,start ?? e,'Visit',null,0,false,label,kind,metadata);
         // One place can have two recorded events, arrival and departure.
-        if (c && start!==null && e!==null && e>start) add(c,e,'Departure',null,0,false,label,kind);
+        if (c && start!==null && e!==null && e>start) add(c,e,'Departure',null,0,false,label,kind,metadata);
       }
       function segment(seg) {
         if (!seg || typeof seg!=='object') return;
@@ -1214,6 +1667,7 @@
     function processTimelineData(json) {
       const parsed=readTimeline(json);
       const previousPlaces=state.places;
+      if(state.rawJson!==json) clearMapData();
       state.places=indexPlaces(parsed.records);
       if(state.rawJson!==json) {
         state.distances=new Map();
@@ -1291,6 +1745,7 @@
       analyseTravel();
       buildSchedule();
       renderInsights();
+      suggestNames();
       statDays.textContent=days.length.toLocaleString();
       statTrips.textContent=points.length.toLocaleString();
       statDistance.textContent=distanceLabel(dist);
@@ -1403,6 +1858,7 @@
               const title=document.createElement('span');
               title.textContent=(a.estimated?'~':'')+fmtClock(a.time)+(b!==a?' – '+(b.estimated?'~':'')+fmtClock(b.time):'');
               const caption=document.createElement('small');
+              caption.setAttribute('data-log-label',String(a.tripId));
               caption.textContent=(a.masked?'Masked location':name)+' · '+(leg.end-leg.start+1)+' pts';
               const length=document.createElement('b');
               length.textContent=distanceLabel(leg.km);
@@ -1650,8 +2106,17 @@
     const stopRadius=.060;
     const betweenPoints=(a,b)=>haversineKm(a.lat,a.lng,b.lat,b.lng);
     function indexPlaces(records) {
-      const buckets=new Map(),places=[];
+      const buckets=new Map(),places=[],byId=new Map();
+      function assign(p,nearest) {
+        if(p.googleId) {nearest.googleId=p.googleId;byId.set(p.googleId,nearest);}
+        if(p.label && p.label!=='Visit' && (!nearest.label || p.quality>nearest.quality)) {
+          nearest.label=p.label;nearest.quality=p.quality;
+        }
+        if(p.kind) nearest.kind=p.kind;
+        p.stop=nearest;
+      }
       function locate(p,create=true) {
+        if(p.googleId && byId.has(p.googleId)) {assign(p,byId.get(p.googleId));return;}
         const lat=p.lat*Math.PI/180,lon=p.lng*Math.PI/180,r=6371/stopRadius;
         const x=Math.floor(r*Math.cos(lat)*Math.cos(lon)),y=Math.floor(r*Math.cos(lat)*Math.sin(lon)),z=Math.floor(r*Math.sin(lat));
         let nearest=null,best=stopRadius;
@@ -1659,25 +2124,25 @@
           const list=buckets.get(i+','+j+','+k);
           if (!list) continue;
           for(const place of list) {
+            if(place.googleId && p.googleId && p.googleId!==place.googleId) continue;
             const d=betweenPoints(p,place);
             if(d<=best) {best=d;nearest=place;}
           }
         }
         if(!nearest && !create) return;
         if(!nearest) {
-          const id=places.length+1, area=lookupBuiltinPlace(p.lat,p.lng);
-          nearest={id,lat:p.lat,lng:p.lng,custom:'',label:'',kind:'',
-            fallback:(area==='En Route'?'Place':area)+' #'+id};
+          const id=places.length+1;
+          nearest={id,lat:p.lat,lng:p.lng,custom:'',label:'',kind:'',quality:0,googleId:'',near:null,
+            fallback:'Stop '+id};
           const cell=x+','+y+','+z;
           if(!buckets.has(cell)) buckets.set(cell,[]);
           buckets.get(cell).push(nearest); places.push(nearest);
         }
-        if(p.label && p.label!=='Visit' && !nearest.label) nearest.label=p.label;
-        if(p.kind) nearest.kind=p.kind;
-        p.stop=nearest;
+        assign(p,nearest);
       }
       // Anchor known visits before matching nearby path endpoints.
-      for(const p of records) if(p.source==='Visit'||p.source==='Departure') locate(p);
+      for(const p of records) if(p.googleId || p.source==='Visit'||p.source==='Departure') locate(p);
+      for(const p of records) if(!p.stop && p.label) locate(p);
       function mark(i) {if(!records[i].stop) locate(records[i]);}
       for(let i=0;i<records.length;i++) {
         const p=records[i],next=records[i+1];
@@ -1706,7 +2171,12 @@
       }
       return places;
     }
-    const placeName=p=>!p?'Unknown':p.masked?'Masked place':p.custom||p.label||p.fallback;
+    function placeName(p) {
+      if(!p) return 'Unknown';
+      if(p.masked) return 'Masked place';
+      if(canSuggest(p) && p.near && $('mapLabels').checked) return 'Near '+p.near.text;
+      return p.custom || p.label || p.fallback;
+    }
     const routeName=j=>placeName(j.from)+' → '+placeName(j.to);
     const locationKey=(a,b)=>a.id+'>'+b.id;
     const countText=(n,s)=>n.toLocaleString()+' '+s+(n===1?'':'s');
@@ -1807,6 +2277,10 @@
       if(state.selectedPlaceButton) state.selectedPlaceButton.setAttribute('aria-pressed','false');
       state.selectedPlaceButton=button;button.setAttribute('aria-pressed','true');
       state.editPlace=row.place;
+      mapLink('placeGoogle',row.place);
+      if($('mapLabels').checked && typeof fetch==='function') {
+        stopTiles(row.place,true);queueNearbyNames();
+      }
       $('namePlace').hidden=false;
       $('placeName').value=row.place.custom || row.place.label || '';
       $('placeName').placeholder=placeName(row.place);
@@ -1821,11 +2295,12 @@
       $('scopeLabel').textContent=countText(state.ranked.length,'place')+' · '+countText(state.dailyLogs.length,'active day');
       $('namePlace').hidden=true; $('placeDates').replaceChildren(); $('placeName').value='';
       $('placeName').placeholder='College, gym, market…';
-      state.editPlace=null;state.selectedPlaceButton=null;
+      state.editPlace=null;state.selectedPlaceButton=null;mapLink("placeGoogle",null);
       renderRows($('placeList'),state.ranked,(r,i)=>{
         const button=el('button','rankButton'),head=el('span','rankTop');
         button.disabled=r.place.masked;
-        head.append(el('span','medal',String(i+1)),el('strong','',placeName(r.place)),
+        const name=el('strong','',placeName(r.place));name.setAttribute('data-place-label',String(r.place.id));
+        head.append(el('span','medal',String(i+1)),name,
           el('span','',countText(r.visits,'stop')),el('b','',countText(r.days.size,'day')));
         const bar=el('span','rankBar'),fill=el('span');
         fill.style.width=(100*r.days.size/state.ranked[0].days.size)+'%';
@@ -1848,7 +2323,7 @@
       for(const [id,selected] of [['origin',origin],['destination',dest]]) {
         const box=$(id);box.replaceChildren();
         for(const p of available) {
-          const option=el('option','',placeName(p));option.value=String(p.id);box.append(option);
+          const option=el('option','',placeName(p));option.value=String(p.id);option.setAttribute('data-place-label',String(p.id));box.append(option);
         }
         box.value=selected?String(selected.id):'';box.disabled=available.length<2;
       }
@@ -1869,7 +2344,9 @@
     }
     function journeyRow(j) {
       const btn=el('button','journeyButton'),head=el('span','rankTop');
-      head.append(el('strong','',routeName(j)),el('b','',j.km?distanceLabel(j.km):'Gap'));
+      const name=el('strong','',routeName(j));
+      if(j.km) name.setAttribute('data-journey-label',String(j.start));
+      head.append(name,el('b','',j.km?distanceLabel(j.km):'Gap'));
       const a=state.points[j.start],b=state.points[j.end];
       const times=fmtDateShort(a.time)+' · '+fmtClock(a.time).slice(0,5)+' – '+
         (a.dateKey!==b.dateKey?fmtDateShort(b.time)+' ':'')+fmtClock(b.time).slice(0,5);
@@ -2131,6 +2608,7 @@
 
     function updatePointInfo(p,index) {
       const n=state.points.length;
+      mapLink('pointGoogle',state.overview || state.isRecording ? null : p);
       $('overviewBtn').setAttribute('aria-pressed',String(state.overview));
       $('overviewBtn').textContent=state.overview?'Follow point':'Full route';
       $('prevPoint').disabled=state.isRecording || index<=0;
@@ -2164,7 +2642,7 @@
       const ms=a.time+(b.time-a.time)*f,km=a.cumDistKm+(b.cumDistKm-a.cumDistKm)*f;
       const masked=a.masked || (f>0 && (b.masked || isPointVisuallyMasked(lat,lng)));
       const journey=state.clip || a.journey;
-      const place=masked?'Masked':a.stop?placeName(a.stop):a.label || lookupBuiltinPlace(lat,lng);
+      let place=masked?'Masked':a.stop?placeName(a.stop):a.label || 'En Route';
       const fit=state.fit;
       const progress=overview?1:Math.max(0,(t-TRACK_END_SEC)/(DURATION_SEC-TRACK_END_SEC));
       const eased=easeInOutCubic(progress);
@@ -2178,8 +2656,29 @@
       state.camZoom+=(targetZ-state.camZoom)*damp;
       state.camInitialized=true; state.currentLeg=a.tripId; state.pointIndex=index;
       drawSatelliteBasemap(state.camLat,state.camLng,state.camZoom);
+      const tiles=$('mapLabels').checked && typeof fetch==='function' ? visibleMaps(state.camLat,state.camLng,state.camZoom) : [];
+      labelStatus(tiles);
+      if(tiles.length) {
+        drawRoads(tiles);
+        if(!masked && !overview && a.stop && !a.stop.near && canSuggest(a.stop) && a.stop!==state.lastLookup) {
+          state.lastLookup=a.stop;
+          if(!state.isPlaying || state.isRecording===false && state.ranked.length<40) {
+            stopTiles(a.stop,true);queueNearbyNames();
+          }
+        }
+        if(!masked && !overview && (!a.stop || f>.02 || (canSuggest(a.stop) && !a.stop.near))) {
+          const stamp=index+':'+Math.round(lat*5000)+':'+Math.round(lng*5000)+':'+tiles.filter(q=>q.t.status==='ready').length+':'+$('mapLanguage').value;
+          if(state.nameStamp!==stamp) {
+            state.nameStamp=stamp;
+            state.localName=nearMapName(lat,lng,tiles.map(q=>q.t))?.text;
+          }
+          if(state.localName && (!a.label || f>.02) && !(a.stop?.custom && f<=.02)) place='Near '+state.localName;
+          else if(f>.02) place='En Route';
+        }
+      }
       const dot=latLngToScreen(lat,lng,state.camLat,state.camLng,state.camZoom);
       drawTrail(overview?pts.length-1:index,progress>0?-1:a.tripId,dot,!overview && !masked && f>0);
+      drawMapText(tiles,index,overview,dot);
       if (!overview && !masked) {
         ctx.save();
         const r=48+6*Math.sin(t*7);
@@ -2212,6 +2711,10 @@
       ctx.font='bold 25px sans-serif'; ctx.textAlign='left';ctx.fillText(distanceLabel(metres/1000),80,1770);
       if ($('satellite').checked) {
         ctx.textAlign='right';ctx.font='24px sans-serif';ctx.fillText('Imagery © Esri and contributors',1000,1780);
+      }
+      if($('mapLabels').checked) {
+        ctx.textAlign='right';ctx.font='22px sans-serif';
+        ctx.fillText('OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors',1000,1830,921);
       }
       ctx.restore();
     }
@@ -2451,19 +2954,19 @@
       buildSchedule(true);
       state.isPlaying = false;
       exportZipBtn.disabled = true;
-      exportBtnLabel.textContent = 'Preloading Satellite Tiles...';
+      exportBtnLabel.textContent = 'Preparing map…';
       exportProgressWrap.classList.remove('hidden');
       exportDownloadsWrap.classList.add('hidden');
       recIndicator.classList.remove('hidden');
 
       try {
         // 1. Preload tiles
-        exportStatusText.textContent = 'Preloading satellite tiles...';
-        await preloadRouteTiles((p) => {
+        exportStatusText.textContent = 'Preparing map…';
+        await Promise.all([preloadNames(),preloadRouteTiles((p) => {
           const pct = Math.round(p * 100);
           exportPercentText.textContent = `${pct}%`;
           exportProgressBar.style.width = `${pct}%`;
-        });
+        })]);
 
         // 2. Record the 28-second overview at up to 30 fps
         exportBtnLabel.textContent = 'Recording 28.0s (1080×1920)...';
@@ -2624,7 +3127,7 @@
       state.hideHome=hideHomeToggle.checked;state.hideWork=hideWorkToggle.checked;
       state.privacyRadiusMeters=Number(privacyRadiusSlider.value);
       privacyRadiusVal.textContent=state.privacyRadiusMeters+' m';
-      rebuildGeometry();refreshPrivacy();renderInsights();renderDateLogUI();resetDownloads();
+      rebuildGeometry();refreshPrivacy();renderInsights();renderDateLogUI();resetDownloads();suggestNames();
     }
     hideHomeToggle.onchange=hideWorkToggle.onchange=privacyChanged;
     privacyRadiusSlider.oninput=privacyChanged;
@@ -2633,11 +3136,18 @@
       showToast('All mapped locations are visible.','info');
     };
     finaleTitleInput.oninput=e=>{state.finaleTitle=e.target.value; state.dirty=true;};
+    $('mapLabels').onchange=$('mapLanguage').onchange=()=>{
+      if(!$('mapLabels').checked) clearMapData();
+      state.nameStamp=null;
+      for(const p of state.places) p.near=null;
+      refreshMapNames();suggestNames();resetDownloads();
+    };
     $('satellite').onchange=()=>{
       state.tileCache.clear();state.dirty=true;
-      tileStatusText.textContent=$('satellite').checked?'Loading imagery':'Route only';
+      tileStatusText.textContent=$('satellite').checked?'Loading imagery':'Satellite off';
       tileStatusDot.className='w-2 h-2 rounded-full bg-cyan-400';
     };
+    $('pointGoogle').onclick=()=>{state.isPlaying=false;state.dirty=true;updatePlaybackUI();};
     $('downloadPoints').onclick=downloadPoints;
     $('prevPoint').onclick=()=>seekPoint(state.pointIndex-1);
     $('nextPoint').onclick=()=>seekPoint(state.pointIndex+1);
