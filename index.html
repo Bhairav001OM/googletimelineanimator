@@ -16,6 +16,10 @@
   </script>
 
   <style>
+    .exportOptions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+    .reelTools.exportOptions label{margin:0}
+    .reelTools.exportOptions select{padding:9px 5px;font-size:12px}
+    #exportHint{margin:9px 0 12px;font-size:11px;line-height:1.45;color:#a8bdd1}
     .reelTools{border-top:1px solid #28384f;padding-top:14px}
     .reelHeading,.reelChoices{display:flex;align-items:center;justify-content:space-between;gap:10px}
     .reelHeading h2{font-size:14px;color:#f8fafc}
@@ -596,7 +600,7 @@
             <input id="customSeconds" type="number" inputmode="numeric" min="12" max="300" step="1" value="60">
           </label>
           <p class="help" id="reelHelp">The final 4 seconds show the entire route on a still map.</p>
-          <button type="button" id="previewReel" class="softButton">Preview reel from start</button>
+          <button type="button" id="previewReel" class="softButton">Preview export from start</button>
         </div>
       </div>
 
@@ -623,19 +627,30 @@
         <div class="flex items-center justify-between mb-2">
           <h2 class="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-            4. Export reel · 9:16
+            4. Export video · 9:16
           </h2>
           <span id="codecBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Detecting...</span>
         </div>
         <p class="text-[11px] text-slate-400 mb-3">Keep this tab open. When the video is ready, save it directly or download the ZIP with your daily log.</p>
 
-        <label class="reelTools text-xs" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">Video quality
-          <select id="videoQuality" style="background:#111e31;border-radius:8px;padding:7px">
-            <option value="auto">Auto · recommended</option>
-            <option value="full">Full HD · 1080p</option>
-            <option value="hd">HD · 720p</option>
-            <option value="lite">Light · 540p</option>
-          </select></label>
+        <div class="reelTools exportOptions">
+          <label>Export mode
+            <select id="exportMode" aria-describedby="exportHint">
+              <option value="recap" selected>Reel preview</option>
+              <option value="smart">Smart replay</option>
+              <option value="detail">Every point</option>
+            </select>
+          </label>
+          <label>Video quality
+            <select id="videoQuality">
+              <option value="auto">Auto</option>
+              <option value="full">Full HD · 1080p</option>
+              <option value="hd">HD · 720p</option>
+              <option value="lite">Light · 540p</option>
+            </select>
+          </label>
+        </div>
+        <p id="exportHint" role="status"></p>
         <button id="exportZipBtn" class="w-full py-3 px-4 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-400 via-sky-400 to-indigo-500 hover:from-cyan-300 hover:to-indigo-400 text-slate-950 shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/></svg>
           <span id="exportBtnLabel">Export 1:00 reel</span>
@@ -2502,7 +2517,12 @@
       if(state.clip) {
         $('smartInfo').textContent=(state.clip.done?'Trip complete · ':'Playing one trip · ')+distanceLabel(state.clip.km);return;
       }
-      const mode=$('playMode').value;
+      const mode=activeMode();
+      if((state.isRecording || state.timedPreview) && mode!=='recap'){
+        $('smartInfo').textContent=mmss(durationSetting())+' · '+exportNames[mode]+' · '+
+          (mode==='detail'?'All points in order':countText(state.repeats,'repeat')+' sped up');
+        return;
+      }
       if(mode==='recap' && state.highlightCount){
         $('smartInfo').textContent=mmss(durationSetting())+' · '+state.highlightCount+' highlights · Full route included';return;
       }
@@ -2538,7 +2558,10 @@
     };
 
     // Use elapsed time for inspection and distance-weighted travel for reels.
-    const reelMode=()=>state.isRecording || $('playMode').value==='recap';
+    const exportNames={recap:'Reel preview',smart:'Smart replay',detail:'Every point'};
+    const exportMode=()=>$('exportMode').value || 'recap';
+    const activeMode=()=>state.isRecording ? state.recordMode : $('playMode').value;
+    const reelMode=()=>activeMode()==='recap';
     function durationSetting() {
       const raw=$('videoDuration').value;
       const n=Number(raw==='custom'?$('customSeconds').value:raw);
@@ -2553,7 +2576,14 @@
       $('customWrap').hidden=$('videoDuration').value!=='custom';
       $('reelHelp').textContent=($('cameraMode').value==='fixed'?'The full map stays still. ':'Local areas stay in frame. The map zooms out for long journeys. ')+
         'The last 4 seconds hold the complete route.';
-      $('exportBtnLabel').textContent='Export '+mmss(duration)+' reel';
+      const mode=exportMode();
+      $('exportHint').textContent={
+        recap:'Clean map with highlights for long timelines.',
+        smart:'Speeds up repeated trips and shows dates, stops and distances.',
+        detail:'Traces every recorded point in order. Short videos may cover several points per frame.'
+      }[mode];
+      $('exportBtnLabel').textContent='Export '+exportNames[mode]+' · '+mmss(duration);
+      $('previewReel').textContent='Preview '+exportNames[mode]+' · '+mmss(duration);
       $('previewReel').disabled=!state.points.length;
     }
     function configureReel(play=false) {
@@ -2561,12 +2591,13 @@
       const wasPlaying=state.isPlaying;
       const progress=state.currentTimeSec/Math.max(1,DURATION_SEC);
       endClip();
-      $('playMode').value='recap';
+      state.timedPreview=true;
+      $('playMode').value=exportMode();
       state.closeUp=false;$('detailBtn').setAttribute('aria-pressed','false');
       state.overview=false;state.playbackSpeed=1;speedBtn.textContent='1.0x';
       state.isPlaying=!!state.points.length && (play || wasPlaying);
       state.lastFrameTs=0;
-      updateReelSettings();buildSchedule();resetDownloads();
+      updateReelSettings();buildSchedule();if(!play) resetDownloads();
       state.currentTimeSec=play?0:progress*DURATION_SEC;
       renderFrame(state.currentTimeSec);updatePlaybackUI();
       if(play) focusPreview();
@@ -2592,9 +2623,12 @@
       }
       return new Set(best.filter(Boolean).map(x=>x.i));
     }
-    function buildSchedule(recap=($('playMode').value==='recap')) {
+    function buildSchedule() {
+      const mode=activeMode(),recap=mode==='recap';
+      // Keep the normal inspection timeline independent of the export clock.
+      const timed=recap || state.isRecording || state.timedPreview;
       let elapsed=0;
-      const pts=state.points,detail=!recap && $('playMode').value==='detail';
+      const pts=state.points,detail=mode==='detail';
       const selected=recap?highlights(pts,durationSetting()):null;
       state.highlightCount=selected?.size||0;
       const seen=new Set();
@@ -2636,8 +2670,8 @@
         elapsed+=seconds;i=end+1;
       }
       state.scheduleLength=elapsed || 1;
-      PULL_SEC=recap?Math.min(5,Math.max(2.5,durationSetting()*.093)):3;
-      DURATION_SEC=recap?durationSetting():(detail?state.scheduleLength:Math.min(70,state.scheduleLength))+HOLD_SEC+PULL_SEC;
+      PULL_SEC=timed?Math.min(5,Math.max(2.5,durationSetting()*.093)):3;
+      DURATION_SEC=timed?durationSetting():(detail?state.scheduleLength:Math.min(70,state.scheduleLength))+HOLD_SEC+PULL_SEC;
       TRACK_END_SEC=DURATION_SEC-HOLD_SEC-PULL_SEC;
       timelineScrubber.max=Math.max(1000, Math.ceil((state.scheduleLength+5)*10));
       planCamera();
@@ -2648,7 +2682,7 @@
     }
     function drawJourneyBanner(j, masked, overview) {
       if(!j || overview || masked || j.from.masked || j.to.masked) return;
-      const quick=j.repeat && !state.clip && (state.isRecording || $('playMode').value!=='detail');
+      const quick=j.repeat && !state.clip && activeMode()!=='detail';
       const kind=state.clip?'TRIP REPLAY':quick?'FAST REPLAY':j.km>=longLimit()?'LONG TRIP':'ROUTE';
       const total=j.group.trips.length;
       ctx.save();ctx.textBaseline='top';ctx.textAlign='left';
@@ -3227,14 +3261,14 @@
       // and labels remain independent so each frame can update them cheaply.
       const cacheKey=[cam.lat.toFixed(9),cam.lng.toFixed(9),cam.zoom.toFixed(8),state.mapRevision].join('/');
       const cache=state.mapFrame;
-      const reuse=reel && cache?.key===cacheKey;
+      const reuse=cache?.key===cacheKey;
       const tiles=reuse?cache.tiles:$('mapLabels').checked && typeof fetch==='function'
         ?visibleMaps(state.camLat,state.camLng,state.camZoom):[];
       if(reuse) ctx.drawImage(cache.canvas,0,0,CANVAS_W,CANVAS_H);
       else {
         drawSatelliteBasemap(state.camLat,state.camLng,state.camZoom);
         if(tiles.length) drawRoads(tiles);
-        if(reel && state.lastMapKey===cacheKey) {
+        if(state.lastMapKey===cacheKey) {
           const bg=cache?.canvas || document.createElement('canvas');
           if(!cache) {bg.width=canvas.width;bg.height=canvas.height;}
           bg.getContext('2d').drawImage(canvas,0,0);
@@ -3293,7 +3327,7 @@
         ctx.beginPath();ctx.arc(dot.x,dot.y,15,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();
         ctx.strokeStyle=a.color;ctx.lineWidth=5;ctx.stroke();ctx.restore();
       }
-      const quick=journey?.repeat && !state.clip && (state.isRecording || $('playMode').value!=='detail');
+      const quick=journey?.repeat && !state.clip && activeMode()!=='detail';
       phaseLabel.textContent=overview?'Full route':progress>0?'Recap':state.clip?'One trip':quick?'Fast replay':
         journey?.km>=longLimit()?'Long trip':leg.km<1?'Local detail':'Tracking';
       if(reel) {
@@ -3766,6 +3800,7 @@
       controls.forEach(el=>el.disabled=true);
       resetDownloads();
       let wake;
+      state.recordMode=exportMode();
       state.isRecording = true;
       state.overview=false;
       state.isPlaying = false;
@@ -3779,7 +3814,7 @@
         if(navigator.wakeLock) {
           try {wake=await navigator.wakeLock.request('screen');} catch {}
         }
-        buildSchedule(true);
+        buildSchedule();
         mapLink('pointGoogle',null);
         // 1. Preload tiles
         exportStatusText.textContent = 'Preparing map…';
@@ -3791,7 +3826,8 @@
 
         const {blob:videoBlob,profile}=await makeMovie();
         const mp4=videoBlob.type==='video/mp4';
-        const stem='Travel_Animation_'+profile.width+'x'+profile.height;
+        const modeName=exportNames[state.recordMode];
+        const stem='Travel_'+modeName.replace(' ','_')+'_'+profile.width+'x'+profile.height;
         const videoFileName=stem+(mp4?'.mp4':'.webm');
         const video=new File([videoBlob],videoFileName,{type:videoBlob.type});
         readyVideo={file:video,demo:state.isDemo,counted:new Set(),eventId:globalThis.crypto?.randomUUID?.()};
@@ -3806,6 +3842,8 @@
         const logLines = [
           'TRAVEL TIMELINE ANIMATOR — DATE-WISE TRAVEL LOG',
           '====================================================',
+          `Export mode: ${modeName}`,
+          `Duration: ${mmss(DURATION_SEC)}`,
           `Source File: ${state.fileName}`,
           `JSON File Start Date: ${fmtDateShort(rc.minTime)} ${fmtTimeShort(rc.minTime)}`,
           `JSON File End Date:   ${fmtDateShort(rc.maxTime)} ${fmtTimeShort(rc.maxTime)}`,
@@ -3818,7 +3856,7 @@
           '',
           'TRAVEL HIGHLIGHTS',
           '-----------------',
-          'Repeated journeys sped up: '+state.repeats,
+          'Repeated journeys: '+state.repeats+(state.recordMode==='detail'?' (normal speed)':' (sped up)'),
           'Long journeys (at least '+longLimit()+' km): '+state.longTrips.length,
           'Long journey distance: '+distanceLabel(sumKm(state.longTrips)),
           'Most visited stops (distinct days):',
@@ -3842,7 +3880,7 @@
         showToast(msg,'error');
       } finally {
         if(wake) wake.release().catch(()=>{});
-        state.isRecording=false;
+        state.isRecording=false;state.recordMode=null;
         state.isPlaying=previous.playing;
         state.clip=previous.clip;state.overview=previous.overview;state.currentTimeSec=previous.time;
         state.camInitialized=false;state.lastFrameTs=0;state.lastInfo=-1;
@@ -4110,6 +4148,7 @@
     };
     $('overviewBtn').onclick=()=>state.overview ? seekPoint(state.pointIndex) : showOverview();
     $('playMode').onchange=()=>{
+      state.timedPreview=false;
       if($('playMode').value==='recap') {state.closeUp=false;$('detailBtn').setAttribute('aria-pressed','false');}
       const i=state.pointIndex; buildSchedule();
       seekPoint(i,state.isPlaying);
@@ -4137,6 +4176,11 @@
     exportZipBtn.onclick=exportVideoZip;
     const codec=detectSupportedCodec();
     codecBadge.textContent=codec?codec.label:'Unsupported';
+    $('exportMode').onchange=()=>{
+      if(state.isRecording) return;
+      if(state.timedPreview) configureReel();
+      else {resetDownloads();updateReelSettings();}
+    };
     $('videoQuality').onchange=resetDownloads;
     resizeSurface(previewWidth);
     demo();
